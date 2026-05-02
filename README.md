@@ -6,6 +6,47 @@ Pressione `Alt+M` para iniciar a gravação, pressione de novo para parar. O arq
 
 ---
 
+## Para dar continuidade ao projeto
+
+Siga estes passos na ordem para colocar o meetsafe em funcionamento:
+
+**Passo 1 — Criar conta e aceitar licença no HuggingFace**
+1. Crie uma conta em https://huggingface.co (se ainda não tiver)
+2. Acesse https://huggingface.co/pyannote/speaker-diarization-3.1 e clique em **"Accept"** para aceitar a licença do modelo de diarização (necessário uma única vez)
+3. Gere um token de acesso em https://huggingface.co/settings/tokens → **New token** → tipo **Read** → copie o token (começa com `hf_...`)
+
+**Passo 2 — Rodar o setup**
+```bash
+cd ~/Dev/meetsafe
+bash setup.sh
+```
+> ⚠️ Vai demorar bastante (PyTorch ~2 GB + modelo LLM ~4.7 GB). Deixe rodar até o fim.
+
+**Passo 3 — Configurar o token HuggingFace no serviço**
+```bash
+systemctl --user edit meetsafe
+```
+Adicione no arquivo que abrir:
+```ini
+[Service]
+Environment=MEETSAFE_HF_TOKEN=hf_SEU_TOKEN_AQUI
+```
+Salve e feche.
+
+**Passo 4 — Iniciar o serviço**
+```bash
+systemctl --user start meetsafe
+systemctl --user status meetsafe
+```
+
+**Passo 5 — Testar**
+1. Abra uma videochamada qualquer
+2. Pressione `Alt+M` → beep agudo → comece a reunião
+3. Pressione `Alt+M` de novo para parar → aguarde o processamento
+4. Abra `~/meetsafe/` e veja o arquivo `.md` gerado
+
+---
+
 ## Como funciona
 
 O meetsafe captura o áudio em dois níveis simultâneos:
