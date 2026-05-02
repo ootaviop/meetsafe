@@ -1,185 +1,144 @@
-# voicedictate
+# meetsafe
 
-Ditado por voz para Linux. Pressione `Alt+Z` para começar a gravar, pressione de novo para parar — o texto aparece onde o cursor estiver.
+Transcrição e sumarização de reuniões para Linux — local, privado, sem enviar áudio para nenhum servidor.
+
+Pressione `Alt+M` para iniciar a gravação, pressione de novo para parar. O arquivo de notas é salvo em `~/meetsafe/YYYY-MM-DD_HH-MM.md` com tópicos, decisões, action items e transcrição completa com identificação de quem falou.
 
 ---
 
-## Instalação (primeira vez)
+## Como funciona
+
+O meetsafe captura o áudio em dois níveis simultâneos:
+
+- **Microfone** — o que você fala
+- **Monitor do sistema** — o que os outros falam (via PipeWire/PulseAudio)
+
+Funciona com qualquer app de videochamada (Teams, Zoom, Meet, Discord) porque captura o áudio antes de qualquer aplicação.
+
+A cada 5 minutos, o áudio acumulado passa por:
+1. **Whisper** — transcrição com timestamps
+2. **pyannote.audio** — identificação dos speakers (Speaker 1, Speaker 2…)
+3. **llama.cpp** — atualização incremental das notas estruturadas
+
+Ao parar, o arquivo Markdown final é salvo.
+
+---
+
+## Pré-requisitos
+
+Antes de instalar:
+
+1. Crie uma conta em [huggingface.co](https://huggingface.co)
+2. Aceite a licença do modelo de diarização: [pyannote/speaker-diarization-3.1](https://huggingface.co/pyannote/speaker-diarization-3.1)
+3. Gere um token de acesso em [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens)
+
+---
+
+## Instalação
 
 ```bash
-cd ~/Dev/voicedictate
+cd ~/Dev/meetsafe
 bash setup.sh
 ```
 
-O script vai:
-- Instalar dependências do sistema (`xdotool`, `portaudio`, etc.)
-- Adicionar seu usuário ao grupo `input` (necessário para ler o teclado)
-- Criar um ambiente Python isolado em `~/.local/share/voicedictate/venv`
-- Baixar o modelo Whisper `base` (~150 MB, multilíngue)
-- Instalar o comando `voicedictate` em `~/.local/bin/`
-- Configurar um serviço systemd que inicia automaticamente com o desktop
+O script instala dependências, baixa os modelos e configura o serviço systemd.
+Após o setup, configure o token HuggingFace:
 
-> **Após o setup, faça logout e login** para o grupo `input` entrar em vigor.
+```bash
+systemctl --user edit meetsafe
+```
+
+Adicione:
+```ini
+[Service]
+Environment=MEETSAFE_HF_TOKEN=hf_xxxx
+```
+
+Depois:
+```bash
+systemctl --user restart meetsafe
+```
 
 ---
 
 ## Como usar
 
-1. **Pressione** `Alt+Z` → beep agudo → comece a falar
-2. **Pressione** `Alt+Z` de novo → beep grave → aguarde a transcrição
-3. O texto aparece digitado automaticamente onde o cursor estiver
+1. Pressione `Alt+M` → beep agudo → comece a reunião
+2. A cada 5 minutos, o áudio é transcrito em background (indicador laranja ⏳)
+3. Pressione `Alt+M` de novo para parar → beep grave → arquivo gerado
+
+O arquivo fica em `~/meetsafe/YYYY-MM-DD_HH-MM.md`.
 
 ---
 
 ## Iniciar / parar o serviço
 
 ```bash
-# Iniciar
-systemctl --user start voicedictate
-
-# Parar
-systemctl --user stop voicedictate
-
-# Ver se está rodando
-systemctl --user status voicedictate
-
-# Ver logs em tempo real
-journalctl --user -u voicedictate -f
-```
-
-O serviço é habilitado para iniciar automaticamente com o desktop. Após reinstalar ou atualizar, rode:
-
-```bash
-systemctl --user daemon-reload
-systemctl --user restart voicedictate
-```
-
----
-
-## Testar sem serviço (útil para debug)
-
-Se ainda não fez logout/login após o setup, use este atalho para ativar o grupo `input` temporariamente:
-
-```bash
-systemctl --user stop voicedictate   # parar o serviço antes
-sg input -c "~/.local/bin/voicedictate"
+systemctl --user start meetsafe
+systemctl --user stop meetsafe
+systemctl --user status meetsafe
+journalctl --user -u meetsafe -f
 ```
 
 ---
 
 ## Configurações
 
-As configurações são feitas por variáveis de ambiente — sem precisar editar código.
+| Variável | Padrão | Descrição |
+|---|---|---|
+| `MEETSAFE_MOD` | `KEY_LEFTALT,KEY_RIGHTALT` | Modificadores da hotkey |
+| `MEETSAFE_KEY` | `KEY_M` | Tecla principal |
+| `MEETSAFE_MODEL` | `base` | Modelo Whisper |
+| `MEETSAFE_LANG` | `pt` | Idioma (`pt`, `en`, `auto`) |
+| `MEETSAFE_PROMPT` | — | Prompt inicial para o Whisper |
+| `MEETSAFE_HF_TOKEN` | — | Token HuggingFace (obrigatório) |
+| `MEETSAFE_LLM` | `~/.local/share/meetsafe/models/...gguf` | Path do modelo GGUF |
+| `MEETSAFE_CHUNK_MINS` | `5` | Intervalo entre processamentos |
+| `MEETSAFE_OUTPUT_DIR` | `~/meetsafe` | Pasta de saída |
 
-| Variável               | Padrão                          | Descrição                                     |
-|------------------------|---------------------------------|-----------------------------------------------|
-| `VOICEDICTATE_MOD`     | `KEY_LEFTALT,KEY_RIGHTALT`      | Modificador(es) da hotkey (qualquer Alt)      |
-| `VOICEDICTATE_KEY`     | `KEY_Z`                         | Tecla principal da hotkey                     |
-| `VOICEDICTATE_MODEL`   | `base`                          | Modelo Whisper (ver lista abaixo)             |
-| `VOICEDICTATE_LANG`    | `pt`                            | Código do idioma (`pt`, `en`, `auto`)         |
-| `VOICEDICTATE_PROMPT`  | _(vazio)_                       | Prompt inicial do Whisper (nome, vocabulário) |
-| `DISPLAY`              | `:0`                            | Display X11 (raramente precisa mudar)         |
-
-### Teclas principais disponíveis (`VOICEDICTATE_KEY`)
-
-| Valor         | Tecla física |
-|---------------|--------------|
-| `KEY_Z`       | Z (padrão)   |
-| `KEY_SPACE`   | Espaço       |
-| `KEY_F9`      | F9           |
-| `KEY_GRAVE`   | ` (backtick) |
-
-### Modificadores disponíveis (`VOICEDICTATE_MOD`)
-
-| Valor                           | Tecla física                     |
-|---------------------------------|----------------------------------|
-| `KEY_LEFTALT,KEY_RIGHTALT`      | Qualquer Alt (padrão)            |
-| `KEY_LEFTCTRL,KEY_RIGHTCTRL`    | Qualquer Ctrl                    |
-| `KEY_LEFTMETA`                  | Super (tecla Windows) esquerda   |
-
-### Modelos Whisper
-
-Modelos multilíngues (suportam português):
-
-| Modelo   | Tamanho | Velocidade | Qualidade       |
-|----------|---------|------------|-----------------|
-| `tiny`   | ~39 MB  | Muito rápido | Básica         |
-| `base`   | ~74 MB  | Rápido     | Boa (**padrão**) |
-| `small`  | ~244 MB | Médio      | Ótima           |
-| `medium`         | ~769 MB | Lento        | Excelente           |
-| `large-v3-turbo` | ~809 MB | Moderado     | Máxima (**recomendado para CUDA**) |
-| `large-v3`       | ~1.5 GB | Lento        | Máxima              |
-
-> Não use modelos com sufixo `.en` (ex: `base.en`) — eles só entendem inglês.
-
-### Exemplos de configuração
-
-Trocar para `Ctrl+Space`:
+Para tornar permanente:
 ```bash
-VOICEDICTATE_MOD=KEY_LEFTCTRL,KEY_RIGHTCTRL VOICEDICTATE_KEY=KEY_SPACE voicedictate
+systemctl --user edit meetsafe
 ```
 
-Usar modelo `small` para mais precisão em português:
-```bash
-VOICEDICTATE_MODEL=small voicedictate
-```
-
-Detectar idioma automaticamente:
-```bash
-VOICEDICTATE_LANG=auto voicedictate
-```
-
-Informar contexto ao modelo para melhorar precisão (nomes, termos técnicos):
-```bash
-VOICEDICTATE_PROMPT="Otávio, engenheiro de software, fala sobre Python, Linux e IA." voicedictate
-```
-
-Para tornar permanente, edite o serviço systemd:
-```bash
-systemctl --user edit voicedictate
-```
-E adicione:
 ```ini
 [Service]
-Environment=VOICEDICTATE_MOD=KEY_LEFTALT,KEY_RIGHTALT
-Environment=VOICEDICTATE_KEY=KEY_Z
-Environment=VOICEDICTATE_MODEL=small
-```
-Depois:
-```bash
-systemctl --user restart voicedictate
+Environment=MEETSAFE_HF_TOKEN=hf_xxxx
+Environment=MEETSAFE_MODEL=small
+Environment=MEETSAFE_CHUNK_MINS=3
 ```
 
 ---
 
-## Re-baixar o modelo após troca
+## Modelos Whisper suportados
 
-Se mudar o modelo (ex: de `base` para `small`), ele é baixado automaticamente na primeira execução. Para forçar o download antecipado:
+| Modelo | Tamanho | Qualidade |
+|---|---|---|
+| `tiny` | ~39 MB | Básica |
+| `base` | ~74 MB | Boa (padrão) |
+| `small` | ~244 MB | Ótima |
+| `medium` | ~769 MB | Excelente |
+| `large-v3-turbo` | ~809 MB | Máxima |
 
-```bash
-~/.local/share/voicedictate/venv/bin/python -c "
-from faster_whisper import WhisperModel
-WhisperModel('small', device='cpu', compute_type='int8')
-print('Modelo baixado.')
-"
-```
+---
+
+## Funcionamento sem dependências opcionais
+
+| Dependência | Se ausente |
+|---|---|
+| `MEETSAFE_HF_TOKEN` | Diarização desativada — todos os trechos ficam como "Speaker" |
+| Modelo GGUF | Sumarização desativada — apenas transcrição é salva |
+| `python3-tk` | Indicador visual desativado — resto funciona normalmente |
 
 ---
 
 ## Problemas comuns
 
-### "No keyboard found"
-Você ainda não está no grupo `input` nesta sessão. Faça logout e login, ou use `sg input -c "~/.local/bin/voicedictate"` para testar sem reiniciar.
+### "Nenhum teclado encontrado"
+Faça logout e login após o setup (necessário para o grupo `input` entrar em vigor).
 
-### O texto não aparece em algum app
-`xdotool` só funciona em X11. Se você estiver em Wayland, o daemon precisa de ajuste (abra uma issue).
+### Diarização não funciona
+Verifique se `MEETSAFE_HF_TOKEN` está configurado e se a licença foi aceita em huggingface.co.
 
-### A transcrição está em inglês
-Certifique-se de usar um modelo sem `.en` (use `base`, não `base.en`) e que `VOICEDICTATE_LANG=pt`.
-
-### O serviço trava em loop de reinicialização
-Pare primeiro e veja o log:
-```bash
-systemctl --user stop voicedictate
-journalctl --user -u voicedictate -n 30 --no-pager
-```
+### O áudio dos outros não aparece na transcrição
+Verifique o monitor source: `journalctl --user -u meetsafe -n 5` mostra qual source está sendo usada.
